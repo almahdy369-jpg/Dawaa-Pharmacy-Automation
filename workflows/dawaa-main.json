@@ -1,0 +1,1699 @@
+{
+  "name": "Dawaa 1 · Orders & Pharmacist",
+  "nodes": [
+    {
+      "id": "note-orders",
+      "name": "Note: Orders",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -100
+      ],
+      "parameters": {
+        "content": "## 1 · The customer writes on WhatsApp\nText or a prescription photo → Gemini extracts the medicines → the catalog decides. Everything clear is reserved for 2 hours; anything doubtful goes to the pharmacist.",
+        "width": 3640,
+        "height": 680,
+        "color": 4
+      }
+    },
+    {
+      "id": "note-decision",
+      "name": "Note: Decision",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        600
+      ],
+      "parameters": {
+        "content": "## 2 · The pharmacist decides on Telegram\nApprove takes the stock and confirms. Reject apologises. A button that cannot be applied says why and changes nothing.",
+        "width": 2740,
+        "height": 480,
+        "color": 5
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "id": "3f78406d-15d9-49a2-ab3e-c629f1361cef",
+      "name": "WhatsApp Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\n\n// بتدوّر على أي object فيه messages أو statuses بأي عمق\nfunction findValue(obj, depth = 0) {\n  if (!obj || typeof obj !== 'object' || depth > 6) return null;\n  if (Array.isArray(obj.messages) || Array.isArray(obj.statuses)) return obj;\n  for (const key of Object.keys(obj)) {\n    const found = findValue(obj[key], depth + 1);\n    if (found) return found;\n  }\n  return null;\n}\n\nfor (const item of $input.all()) {\n  const value = findValue(item.json);\n  const message = value?.messages?.[0];\n\n  if (!message) {\n    continue; // إشعار \"اتسلّمت / اتقرت\" مش رسالة عميل\n  }\n\n  const contact = value?.contacts?.[0];\n  const type = message.type;\n\n  results.push({\n    json: {\n      customer_id: contact?.wa_id ?? message.from ?? '',\n      customer_name: contact?.profile?.name ?? '',\n      wa_phone_id: value?.metadata?.phone_number_id ?? '',\n      type: type ?? '',\n      text: type === 'text' ? (message.text?.body ?? '') : '',\n      media_id: type !== 'text' ? (message[type]?.id ?? '') : '',\n    },\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        200
+      ],
+      "id": "f1b03ae9-7b4f-49af-af4f-6387c50442ea",
+      "name": "Normalize Message",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "d2e98514-a1ca-4af3-badc-af6344d2322b",
+              "leftValue": "={{ $json.media_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": "=",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        200
+      ],
+      "id": "340dce3e-7ccc-4769-910f-0e8f92b57d1e",
+      "name": "Is Photo?"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => ({\n  json: {\n    ...item.json,\n    prompt: 'A customer wrote to an Egyptian pharmacy. Return JSON only: {\"is_prescription\": false, \"readable\": true, \"medicines\": [{\"name\": \"\", \"strength\": \"\", \"qty\": 1}], \"other\": \"greeting|question|empty\"}. Only medicines the customer asks for. Write every medicine name in English letters (بنادول = Panadol), put the strength only in \"strength\", and use the digits 0-9. Message: <<<' + item.json.text + '>>>'\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ],
+      "id": "5414c97e-2de6-4f15-9a8c-12e922da9818",
+      "name": "Prepare Text Read"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{\n    parts: [{ text: $json.prompt }].concat(\n      $json.b64 ? [{ inline_data: { mime_type: $json.mime, data: $json.b64 } }] : []\n    )\n  }],\n  generationConfig: {\n    responseMimeType: 'application/json',\n    temperature: 0.1\n  }\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        200
+      ],
+      "id": "d88b17a5-cc9f-4675-9dd5-d69226eba87e",
+      "name": "AI Read Request",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "media",
+        "operation": "mediaUrlGet",
+        "mediaGetId": "={{ $json.media_id }}"
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        80
+      ],
+      "id": "6558fb90-0f98-4d33-a319-f1ea893cef2f",
+      "name": "Download media"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "whatsAppApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        80
+      ],
+      "id": "531d9881-0dcb-4373-9554-61c6ead8aaa2",
+      "name": "Fetch Photo"
+    },
+    {
+      "parameters": {
+        "jsCode": "const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n\nreturn [{\n  json: {\n    ...$('Normalize Message').first().json,\n    b64: buf.toString('base64'),\n    mime: $input.first().binary.data.mimeType || 'image/jpeg',\n    prompt: 'This is a photo of an Egyptian medicine box or prescription. Return JSON only: {\"is_prescription\": true|false, \"readable\": true|false, \"medicines\": [{\"name\": \"\", \"strength\": \"\", \"qty\": 1}], \"other\": \"\"}. Rules: 1. Never guess an unreadable name: put it as \"\" (empty). 2. qty = number of boxes requested, default 1. Only medicines visible in the photo. Write every medicine name in English letters (بنادول = Panadol), put the strength only in \"strength\", and use the digits 0-9.'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        80
+      ],
+      "id": "24899687-ab99-4e71-9da4-366789d95d7d",
+      "name": "Prepare Prescription Read"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Catalog"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1568,
+        200
+      ],
+      "id": "cd75cada-d865-42eb-8546-bc2732775eb1",
+      "name": "Read Catalog"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== إعدادات (غيّري الأسماء حسب النودات عندك) =====\nconst SHEET_NODE = null;                 // null = الشيت جاي من النود اللي قبل الكود مباشرة. لو لأ اكتبي اسم نود الشيت\nconst AI_NODE = 'AI Read Request';       // نود Gemini\nconst CUSTOMER_NODE = 'Normalize Message';\nconst MIN_SIMILARITY = 0.70;             // 70% تشابه = بنسمح بـ 30% أخطاء\n\n// ===== دوال مساعدة =====\nconst compact = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9\\u0600-\\u06ff]+/g, '');\nconst firstToken = s => String(s ?? '').toLowerCase().split(/[^a-z0-9\\u0600-\\u06ff]+/).filter(Boolean)[0] ?? '';\n\nfunction lev(a, b) {\n  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);\n  for (let j = 1; j <= b.length; j++) dp[0][j] = j;\n  for (let i = 1; i <= a.length; i++)\n    for (let j = 1; j <= b.length; j++)\n      dp[i][j] = Math.min(dp[i-1][j] + 1, dp[i][j-1] + 1, dp[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));\n  return dp[a.length][b.length];\n}\n// التركيز: \"500\" و \"500 mg\" و \"0.5 g\" نفس الحاجة، لكن 500 و 1000 لأ\nconst DOSE = /(\\d+(?:\\.\\d+)?)\\s*(mcg|mg|gm|g|مجم|جم)?/i;\nconst PER_UNIT = { mcg: 0.001, mg: 1, 'مجم': 1, g: 1000, gm: 1000, 'جم': 1000 };\nconst dose = s => { const x = String(s ?? '').toLowerCase().match(DOSE); return x && { n: Number(x[1]), unit: x[2], mg: Number(x[1]) * (PER_UNIT[x[2]] ?? 1) }; };\nconst sameDose = (want, have) => { const w = dose(want), h = dose(have); return !w || !h || w.mg === h.mg || (!w.unit && w.n === h.n); };\nconst sim = (a, b) => (!a || !b) ? 0 : 1 - lev(a, b) / Math.max(a.length, b.length);\n\n// ===== بيانات العميل =====\nconst c = $(CUSTOMER_NODE).first().json;\n\n// ===== الشيت =====\nconst sheetItems = SHEET_NODE ? $(SHEET_NODE).all() : $input.all();\nconst sheet = sheetItems.map(i => i.json).filter(r => r.name).map(r => ({\n  row_number: r.row_number,\n  sku: r.sku,\n  name: r.name,\n  active_ingredient: r.active_ingredient,\n  strength: r.strength,\n  form: r.form,\n  price_egp: Number(r.price_egp) || 0,\n  stock: Number(r.stock) || 0,\n  controlled: String(r.controlled).trim().toLowerCase() === 'yes',\n}));\n\n// ===== رد Gemini =====\nlet ai = {}, parseFailed = false;\ntry {\n  const parts = $(AI_NODE).first().json.candidates?.[0]?.content?.parts ?? [];\n  const raw = parts.filter(p => !p.thought).map(p => p.text ?? '').join('');\n  ai = JSON.parse(raw.replace(/```json|```/g, '').trim());\n} catch (e) {\n  parseFailed = true;\n}\nconst medicines = Array.isArray(ai.medicines) ? ai.medicines : [];\n\n// ===== المعالجة =====\nconst lines = [];\nconst unclear = [];\nconst asked = {};   // sku -> إجمالي المطلوب في نفس الرسالة\nlet hasUnreadable = false;\n\nconst alternativesFor = (row) => sheet\n  .filter(r => r.active_ingredient === row.active_ingredient && r.sku !== row.sku && r.stock > 0)\n  .map(r => ({ sku: r.sku, name: r.name, strength: r.strength, form: r.form, price_egp: r.price_egp, stock: r.stock, controlled: r.controlled }));\n\nfor (const m of medicines) {\n  const requested = String(m.name ?? '').trim();\n  const qty = Number(m.qty) || 1;\n\n  if (!requested) {\n    hasUnreadable = true;\n    unclear.push({ requested_name: '', qty, reason: 'unreadable' });\n    continue;\n  }\n\n  const bare = requested.replace(DOSE, ' ');          // الاسم من غير التركيز\n  const q = compact(bare);\n  const qFirst = compact(firstToken(bare));\n  const wanted = m.strength || requested;\n\n  // 1) بحث بالاسم (fuzzy)\n  let best = null, bestScore = 0;\n  for (const row of sheet) {\n    const n = compact(row.name);\n    const s = Math.max(sim(q, n), sim(qFirst, n));\n    // نفس الاسم بأكتر من تركيز: ناخد التركيز المطلوب\n    if (s > bestScore || (s === bestScore && best && !sameDose(wanted, best.strength) && sameDose(wanted, row.strength))) { bestScore = s; best = row; }\n  }\n\n  if (best && bestScore >= MIN_SIMILARITY) {\n    const exact = q === compact(best.name);\n    const fuzzy = !exact;\n    const wrong_strength = !sameDose(wanted, best.strength);\n    asked[best.sku] = (asked[best.sku] || 0) + qty;\n    const short = asked[best.sku] > best.stock;\n    lines.push({\n      requested_name: requested,\n      qty,\n      found: true,\n      matched_by: 'name',\n      ...best,\n      similarity: Math.round(bestScore * 100) / 100,\n      fuzzy,\n      requested_strength: m.strength || '',\n      wrong_strength,\n      short,\n      alternatives: (fuzzy || wrong_strength || short) ? alternativesFor(best) : [],\n    });\n    continue;\n  }\n\n  // 2) مفيش اسم مطابق: دوّري بالمادة الفعالة (لو العميل كتبها أو Gemini رجّعها)\n  const ing = compact(m.active_ingredient || requested);\n  const ingMatches = sheet.filter(r =>\n    String(r.active_ingredient).toLowerCase().split(/[\\/,+]/).some(t => sim(compact(t), ing) >= MIN_SIMILARITY)\n  );\n  if (ingMatches.length) {\n    lines.push({\n      requested_name: requested,\n      qty,\n      found: false,\n      matched_by: 'active_ingredient',\n      fuzzy: true,\n      alternatives: ingMatches.filter(r => r.stock > 0).map(r => ({\n        sku: r.sku, name: r.name, strength: r.strength, form: r.form,\n        price_egp: r.price_egp, stock: r.stock, controlled: r.controlled,\n      })),\n    });\n    continue;\n  }\n\n  // 3) مكتوب صح بس مش في الشيت\n  unclear.push({ requested_name: requested, qty, reason: 'not_in_sheet' });\n}\n\n// ===== النتيجة النهائية =====\nconst readable = !parseFailed && ai.readable !== false && !hasUnreadable;\n\n// nothing = true لو مفيش أي دواء اتلقى في الشيت (لا بالاسم ولا بالمادة الفعالة)\n// وده بيشمل: الرسالة مش دواء أصلًا، أو الدواء المكتوب مش موجود في الشيت\nconst nothing = !parseFailed && ai.readable !== false && !hasUnreadable && lines.length === 0;\n\nconst foundLines = lines.filter(l => l.found);\nconst need_pharmacist = !nothing && (\n  !readable ||\n  unclear.length > 0 ||\n  lines.some(l => l.fuzzy || !l.found || l.controlled || l.wrong_strength || l.short)\n);\n\n// group = رقم الـ Row (أو الـ Rows) اللي لقى فيها الدواء في الشيت\nconst group = foundLines.map(l => l.row_number);\n\nreturn [{\n  json: {\n    customer_id: c.customer_id,\n    customer_name: c.customer_name,\n    wa_phone_id: c.wa_phone_id,\n    type: c.type,\n    text: c.text,\n    media_id: c.media_id,\n    group,\n    lines,\n    unclear,\n    readable,\n    need_pharmacist,\n    nothing,\n    total: foundLines.reduce((sum, l) => sum + l.stock, 0),\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        200
+      ],
+      "id": "7e2097d9-6bec-4da3-84c5-44b36dd872d5",
+      "name": "Match Catalog"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.nothing }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "equals"
+                    },
+                    "id": "f84adba8-0e2b-4bd6-97b7-a2af3f07950f"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Nothing Found"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "ce574718-d692-4885-a7a4-a3403339fe75",
+                    "leftValue": "={{ $json.need_pharmacist }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Pharmacist"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Auto Reserve"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        2016,
+        200
+      ],
+      "id": "409be5fe-a6d0-45e0-9055-87724e65246b",
+      "name": "Route Order"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PUT_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.customer_id }}",
+        "textBody": "برجاء إرسال اسم الدواء أو صورة واضحة من الروشتة.\nPlease send the name of medicine or a clear photo of the prescription.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2240,
+        60
+      ],
+      "id": "78a7d73d-3ad8-468f-a3c0-a2c907e39f97",
+      "name": "Nothing Found Reply"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== إعدادات =====\nvar RESERVATION_HOURS = 2;\nvar STATUS_OK = 'reserved';\nvar STATUS_REVIEW = 'pending_pharmacist';\n\nfunction fmt(d) {\n  return d.toLocaleString('sv-SE', { timeZone: 'Africa/Cairo' });\n}\n\nvar rows = [];\nvar items = $input.all();\n\nfor (var i = 0; i < items.length; i++) {\n  var d = items[i].json;\n\n  // الرسالة مش دواء: مفيش حجز\n  if (d.nothing) { continue; }\n\n  var now = new Date();\n  var expires = new Date(now.getTime() + RESERVATION_HOURS * 3600 * 1000);\n  var phone = String(d.customer_id || '');\n  var res_id = 'RES-' + fmt(now).replace(/\\D/g, '') + '-' + phone.slice(-4);\n\n  var base = {\n    res_id: res_id,\n    created_at: fmt(now),\n    customer_id: d.customer_id,\n    wa_phone_id: d.wa_phone_id,\n    customer_name: d.customer_name\n  };\n\n  var before = rows.length;\n  var lines = d.lines || [];\n  var unclear = d.unclear || [];\n\n  // ===== الأدوية اللي اتعرف عليها =====\n  for (var a = 0; a < lines.length; a++) {\n    var l = lines[a];\n    var notes = [];\n\n    if (!l.found) {\n      notes.push('\"' + l.requested_name + '\" مش موجود في الشيت بالاسم ده');\n    }\n    if (l.found && l.fuzzy) {\n      notes.push('مكتوب \"' + l.requested_name + '\" والأقرب ' + l.name + '، تشابه ' + Math.round(l.similarity * 100) + '%');\n    }\n    if (l.controlled) {\n      notes.push('دواء controlled');\n    }\n    if (l.found && l.stock <= 0) {\n      notes.push('خلصان من المخزن');\n    } else if (l.found && l.short) {\n      notes.push('المطلوب ' + l.qty + ' والمتاح ' + l.stock);\n    }\n\n    if (l.wrong_strength) {\n      notes.push('التركيز المطلوب ' + (l.requested_strength || l.requested_name) + ' والموجود ' + l.strength);\n    }\n\n    var review = !l.found || l.fuzzy || l.controlled || l.wrong_strength || l.short;\n\n    if (review && l.alternatives && l.alternatives.length) {\n      var alts = [];\n      for (var k = 0; k < l.alternatives.length; k++) {\n        alts.push(l.alternatives[k].name + ' (' + l.alternatives[k].stock + ')');\n      }\n      notes.push('بدائل: ' + alts.join(', '));\n    }\n\n    var row1 = Object.assign({}, base, {\n      sku: l.sku || '',\n      name: l.found ? l.name : l.requested_name,\n      qty: l.qty,\n      total_egp: l.found ? l.price_egp * l.qty : '',\n      status: d.need_pharmacist ? STATUS_REVIEW : STATUS_OK,   // الطلب كله قرار واحد: مفيش سطر محجوز وسطر مستني\n      expires_at: fmt(expires),\n      pharmacist: '',\n      note: notes.join(' | ')\n    });\n    rows.push({ json: row1 });\n  }\n\n  // ===== أدوية مش واضحة أو مش في الشيت =====\n  for (var b = 0; b < unclear.length; b++) {\n    var u = unclear[b];\n    var row2 = Object.assign({}, base, {\n      sku: '',\n      name: u.requested_name || '(غير مقروء)',\n      qty: u.qty,\n      total_egp: '',\n      status: STATUS_REVIEW,\n      expires_at: fmt(expires),\n      pharmacist: '',\n      note: u.reason === 'unreadable' ? 'اسم الدواء مش مقروء' : 'مكتوب صح بس مش موجود في الشيت'\n    });\n    rows.push({ json: row2 });\n  }\n\n  // ===== احتياط: مفيش lines ولا unclear =====\n  if (rows.length === before) {\n    var row3 = Object.assign({}, base, {\n      sku: '',\n      name: '',\n      qty: '',\n      total_egp: '',\n      status: STATUS_REVIEW,\n      expires_at: fmt(expires),\n      pharmacist: '',\n      note: 'الرسالة محتاجة مراجعة: ' + (d.text || d.media_id || '')\n    });\n    rows.push({ json: row3 });\n  }\n}\n\nreturn rows;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        260
+      ],
+      "id": "d9a2921e-f61c-4644-8544-e379f921e43c",
+      "name": "One Row Per Medicine"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Reservations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "res_id": "={{ $json.res_id }}",
+            "created_at": "={{ $json.created_at }}",
+            "customer_id": "={{ $json.customer_id }}",
+            "wa_phone_id": "={{ $json.wa_phone_id }}",
+            "customer_name": "={{ $json.customer_name }}",
+            "sku": "={{ $json.sku }}",
+            "name": "={{ $json.name }}",
+            "qty": "={{ $json.qty }}",
+            "total_egp": "={{ $json.total_egp }}",
+            "status": "={{ $json.status }}",
+            "expires_at": "={{ $json.expires_at }}",
+            "pharmacist": "={{ $json.pharmacist }}",
+            "note": "={{ $json.note }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "res_id",
+              "displayName": "res_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wa_phone_id",
+              "displayName": "wa_phone_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "qty",
+              "displayName": "qty",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_egp",
+              "displayName": "total_egp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expires_at",
+              "displayName": "expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pharmacist",
+              "displayName": "pharmacist",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2464,
+        260
+      ],
+      "id": "b2c3dd51-818d-45e6-b895-fb7551a38770",
+      "name": "Save Reservation Lines"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== إعدادات =====\nvar CATALOG_NODE = 'Read Catalog';       // نود قراءة شيت المخزون (اسمها زي ما هو عندك)\nvar RESERVATION_NODE = null;             // null = الحجز جاي من النود اللي قبل الكود مباشرة، أو اكتبي اسم النود\nvar CONFIRMED_STATUSES = ['reserved'];   // الحالات اللي بتخصم من المخزون (ضيفي 'confirmed' لو الصيدلي بيأكد بيها)\n\n// ===== المخزون الحالي: sku -> stock =====\nvar cat = {};\nvar catItems = $(CATALOG_NODE).all();\nfor (var i = 0; i < catItems.length; i++) {\n  var c = catItems[i].json;\n  if (c.sku) { cat[c.sku] = Number(c.stock) || 0; }\n}\n\n// ===== الحجوزات المؤكدة =====\nvar resItems = RESERVATION_NODE ? $(RESERVATION_NODE).all() : $input.all();\nvar toTake = {};   // sku -> إجمالي الكمية المحجوزة\nfor (var j = 0; j < resItems.length; j++) {\n  var r = resItems[j].json;\n  if (!r.sku) { continue; }\n  if (CONFIRMED_STATUSES.indexOf(String(r.status).trim().toLowerCase()) === -1) { continue; }\n  toTake[r.sku] = (toTake[r.sku] || 0) + (Number(r.qty) || 0);\n}\n\n// ===== الخصم (ومينفعش المخزون ينزل تحت صفر) =====\nvar out = [];\nvar skus = Object.keys(toTake);\nfor (var k = 0; k < skus.length; k++) {\n  var sku = skus[k];\n  if (!(sku in cat)) {\n    throw new Error('VALIDATION: sku ' + sku + ' مش موجود في شيت المخزون');\n  }\n  var left = cat[sku] - toTake[sku];\n  if (left < 0) {\n    throw new Error('VALIDATION: stock for ' + sku + ' would go negative (المتاح ' + cat[sku] + ' والمطلوب ' + toTake[sku] + ')');\n  }\n  out.push({ json: { sku: sku, stock: left } });\n}\n\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        360
+      ],
+      "id": "5fbbfec7-9fb1-4ae0-81cb-db3dc91690f6",
+      "name": "New Stock"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Catalog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sku": "={{ $json.sku }}",
+            "stock": "={{ $json.stock }}"
+          },
+          "matchingColumns": [
+            "sku"
+          ],
+          "schema": [
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "active_ingredient",
+              "displayName": "active_ingredient",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "strength",
+              "displayName": "strength",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "form",
+              "displayName": "form",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_egp",
+              "displayName": "price_egp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "stock",
+              "displayName": "stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reorder_level",
+              "displayName": "reorder_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "controlled",
+              "displayName": "controlled",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3136,
+        360
+      ],
+      "id": "8adf2f49-9123-4737-8e6f-df917e711274",
+      "name": "Take Stock (Auto)"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PUT_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Match Catalog').first().json.customer_id }}",
+        "textBody": "={{ '✅ Reserved for 2 hours (' + $('One Row Per Medicine').first().json.res_id + '):\\n' + $('One Row Per Medicine').all().map(i => i.json.qty + ' x ' + i.json.name + ' = ' + i.json.total_egp + ' EGP').join('\\n') + '\\nTotal ' + $('One Row Per Medicine').all().reduce((s, i) => s + (Number(i.json.total_egp) || 0), 0) + ' EGP. Pick up from the pharmacy.\\nمحجوز لمدة ساعتين.' }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        3360,
+        360
+      ],
+      "id": "dafd8c1c-a729-4220-82a1-de9622190da6",
+      "name": "Confirm Reservation",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4124dfb8-30b4-4579-a392-052f05f446be",
+              "leftValue": "={{ $('Match Catalog').first().json.need_pharmacist }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2688,
+        260
+      ],
+      "id": "03accd39-bf7f-4940-8323-d5455d84c5fc",
+      "name": "Needs Pharmacist?"
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_PHARMACIST_CHAT_ID",
+        "text": "={{ '🔔 طلب محتاج مراجعة صيدلي\\n' + '🆔 ' + $('One Row Per Medicine').first().json.res_id + '\\n' + '👤 ' + $('One Row Per Medicine').first().json.customer_name + ' (' + $('One Row Per Medicine').first().json.customer_id + ')\\n\\n' + $('One Row Per Medicine').all().map(i => '• ' + (i.json.name || '(غير مقروء)') + (i.json.qty !== '' ? ' x' + i.json.qty : '') + (i.json.sku ? ' [' + i.json.sku + ']' : '') + (i.json.total_egp !== '' ? ' = ' + i.json.total_egp + ' EGP' : '') + (i.json.note ? '\\n   ⚠️ ' + i.json.note : '')).join('\\n') }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ موافقة",
+                    "additionalFields": {
+                      "callback_data": "={{ 'ph:approve:' + $('One Row Per Medicine').first().json.res_id + ':' + $('One Row Per Medicine').first().json.customer_id }}"
+                    }
+                  },
+                  {
+                    "text": "❌ رفض",
+                    "additionalFields": {
+                      "callback_data": "={{ 'ph:reject:' + $('One Row Per Medicine').first().json.res_id + ':' + $('One Row Per Medicine').first().json.customer_id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2912,
+        140
+      ],
+      "id": "416cafa5-9671-40ed-a214-d93e81ccdd7f",
+      "name": "Ask Pharmacist",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PUT_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Normalize Message').first().json.customer_id }}",
+        "textBody": "🕒 استلمنا طلبك، والصيدلي بيراجعه دلوقتي. هنرد عليك هنا.\nWe got your request. The pharmacist is reviewing it and will reply here.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        3136,
+        140
+      ],
+      "id": "998c33c8-55e4-436c-9375-45efd4b6ef43",
+      "name": "Tell Customer: In Review",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_PHARMACIST_CHAT_ID",
+        "text": "={{ '⚠️ الـ AI ماقدرش يقرا الرسالة دي\\n👤 ' + $('Normalize Message').first().json.customer_name + ' (' + $('Normalize Message').first().json.customer_id + ')\\n' + ($('Normalize Message').first().json.text ? '💬 ' + $('Normalize Message').first().json.text : '📷 ' + $('Normalize Message').first().json.type) + '\\n\\nبرجاء المراجعة يدويًا والتواصل مع العميل.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        420
+      ],
+      "id": "c066b0aa-e452-4ac3-b2cd-1c4f649d1918",
+      "name": "Alert: AI Failed",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "updates": [
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        760
+      ],
+      "id": "157f5b4e-eebc-4489-ae97-3a417cb32511",
+      "name": "Telegram Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const q = $json.callback_query;\nif (!q) return [];\n\n// data = \"ph:approve:RES-20261119011957-0000:201000000000\"\nconst parts = String(q.data || '').split(':');\nconst [prefix, action, reservationId, customerPhone] = parts;\n\nif (prefix !== 'ph' || !reservationId) return [];\n\nreturn [{\n  json: {\n    action,                          // approve أو reject\n    reservation_id: reservationId,   // RES-20261119011957-0000\n    customer_phone: customerPhone,   // 201000000000\n    query_id: q.id,\n    chat_id: q.message.chat.id,\n    message_id: q.message.message_id,\n    original: q.message.text,\n    by: q.from.username || q.from.first_name\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        760
+      ],
+      "id": "e888f7e8-106e-4ffd-ac3a-030de400b326",
+      "name": "Parse Decision"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Reservations"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "res_id",
+              "lookupValue": "={{ $json.reservation_id }}"
+            },
+            {
+              "lookupColumn": "status",
+              "lookupValue": "pending_pharmacist"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        760
+      ],
+      "id": "1f06f151-faba-4fe5-a74e-eca7b1bd7269",
+      "name": "Find Pending Lines",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Catalog"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        760
+      ],
+      "id": "7e37a172-ae49-4e28-aa5e-dcb62f204a30",
+      "name": "Read Catalog (Decision)",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1) القرار (من نود Parse Decision)\nconst d = $('Parse Decision').first().json;\n\n// 2) كل الكتالوج (من نود Read Catalog (Decision))\nconst catalog = $('Read Catalog (Decision)').all().map(i => i.json);\n\n// 3) سطور الحجز المطابقة لرقم الحجز + لسه pending\nconst lines = $('Find Pending Lines').all()\n  .map(i => i.json)\n  .filter(r => r.res_id === d.reservation_id && r.status === 'pending_pharmacist');\n\nif (!lines.length) {\n  return [{ json: { ...d, ok: false, toast: 'Not changed', text: 'الطلب ده اتقرر قبل كده أو مش موجود. / Already decided or not found.' } }];\n}\n\n// 4) الـ stock الحالي لكل SKU\nconst stock = {};\nfor (const c of catalog) stock[c.sku] = Number(c.stock);\n\n// 5) لو approve: نخصم الكمية ونتأكد إن المخزون كفاية\nconst isApprove = d.action === 'approve';\n\nif (isApprove) {\n  for (const l of lines) {\n    if (!(l.sku in stock)) {\n      return [{ json: { ...d, ok: false, toast: 'Not changed', text: '\"' + l.name + '\" مش في الكتالوج، فمينفعش يتأكد. ارفض الطلب وكلّم العميل. / Not in the catalog: reject it and contact the customer.' } }];\n    }\n    stock[l.sku] = (stock[l.sku] ?? 0) - Number(l.qty);\n    if (stock[l.sku] < 0) {\n      return [{ json: {\n        ...d,\n        ok: false,\n        toast: 'Not changed',\n        text: 'المخزون مش كفاية من ' + l.name + '. / Not enough stock for ' + l.name + '.'\n      } }];\n    }\n  }\n}\n\n// 6) وقت الانتهاء (توقيت القاهرة + ساعتين)\nconst exp = $now.setZone('Africa/Cairo').plus({ hours: 2 }).toFormat('yyyy-MM-dd HH:mm');\n\n// 7) الـ stock الجديد للـ SKUs المتأثرة فقط\nconst affected = [...new Set(lines.map(l => l.sku))];\nconst newStock = affected.map(sku => ({ sku, stock: stock[sku] }));\n\n// 8) الإجمالي\nconst total = lines.reduce((s, l) => s + Number(l.total_egp), 0);\n\n// 9) الناتج النهائي\nconst toast = isApprove ? 'Approved' : 'Rejected';\n\nconst text = isApprove\n  ? `✅ تم تأكيد حجزك رقم ${d.reservation_id}\\nالإجمالي: ${total} EGP\\nالحجز ساري لحد ${exp}`\n  : `❌ للأسف تم رفض طلبك رقم ${d.reservation_id}\\nتقدر تتواصل معانا لو محتاج بدائل.`;\n\nreturn [{\n  json: {\n    ...d,\n    ok: true,\n    toast,                 // Approved أو Rejected\n    text,                  // الرسالة اللي هتتبعت\n    status: isApprove ? 'approved' : 'rejected',\n    lines,\n    newStock,              // مثال: [{ sku: \"P008\", stock: 29 }]\n    exp,\n    wa_phone_id: lines[0].wa_phone_id,\n    total\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        760
+      ],
+      "id": "e848ab1d-079f-46ca-b7ba-8c3e16dbc8c0",
+      "name": "Apply Decision"
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $json.query_id }}",
+        "additionalFields": {
+          "show_alert": true,
+          "text": "={{ $json.ok ? $json.toast : $json.text }}"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        760
+      ],
+      "id": "b1725645-b522-42b6-bde2-b15617bc4a29",
+      "name": "Answer Pharmacist",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "36de8429-a398-448a-a141-a179abc309d7",
+              "leftValue": "={{ $('Apply Decision').first().json.toast }}",
+              "rightValue": "Approved",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1792,
+        700
+      ],
+      "id": "c9300fc0-8834-4d50-bee2-86069c9917d1",
+      "name": "Decision OK?"
+    },
+    {
+      "parameters": {
+        "operation": "editMessageText",
+        "chatId": "={{ $('Apply Decision').first().json.chat_id }}",
+        "messageId": "={{ $('Apply Decision').first().json.message_id }}",
+        "text": "={{ $('Apply Decision').first().json.original + '\\n\\n' + ($('Apply Decision').first().json.action === 'approve' ? '✅ تمت الموافقة' : '❌ تم الرفض') + ' بواسطة ' + $('Apply Decision').first().json.by }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        920
+      ],
+      "id": "cea9b3b1-35e0-48f5-ba4a-798a586a1362",
+      "name": "Mark Message Done",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Apply Decision').first().json;\n\n// لو Apply Decision رجع خطأ (مخزون ناقص / اتقرر قبل كده): ما نحدّثش الشيت\nif (!d.ok || !Array.isArray(d.lines) || !d.lines.length) return [];\n\nconst isApprove = d.action === 'approve';\n\nreturn d.lines.map(l => ({\n  json: {\n    row_number: l.row_number,\n    status: isApprove ? 'reserved' : 'rejected',   // بدل pending_pharmacist\n    expires_at: isApprove ? d.exp : '',\n    pharmacist: d.by\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        760
+      ],
+      "id": "cc71220e-69df-4efb-9638-dced6e3c89fe",
+      "name": "Line Updates"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Reservations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "={{ $json.status }}",
+            "expires_at": "={{ $json.expires_at }}",
+            "pharmacist": "={{ $json.pharmacist }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "res_id",
+              "displayName": "res_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "wa_phone_id",
+              "displayName": "wa_phone_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "qty",
+              "displayName": "qty",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "total_egp",
+              "displayName": "total_egp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expires_at",
+              "displayName": "expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pharmacist",
+              "displayName": "pharmacist",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1568,
+        760
+      ],
+      "id": "bafdc746-1cee-4682-87c9-974464889430",
+      "name": "Update Lines"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Apply Decision').first().json.newStock.map(s => ({ json: s }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        620
+      ],
+      "id": "07f55431-db61-4023-bfb3-6978ae5c8372",
+      "name": "Stock Rows"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Catalog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sku": "={{ $json.sku }}",
+            "stock": "={{ $json.stock }}"
+          },
+          "matchingColumns": [
+            "sku"
+          ],
+          "schema": [
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "active_ingredient",
+              "displayName": "active_ingredient",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "strength",
+              "displayName": "strength",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "form",
+              "displayName": "form",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_egp",
+              "displayName": "price_egp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "stock",
+              "displayName": "stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "reorder_level",
+              "displayName": "reorder_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "controlled",
+              "displayName": "controlled",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2240,
+        620
+      ],
+      "id": "314b7eb3-f114-479b-bfe6-a28a6d0c1b74",
+      "name": "Take Stock (Approved)"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PUT_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Apply Decision').first().json.customer_phone }}",
+        "textBody": "={{ '✅ Your pharmacist approved ' + $('Apply Decision').first().json.reservation_id + ': ' + $('Apply Decision').first().json.lines.map(l => l.qty + ' × ' + l.name).join(', ') + '. Total ' + $('Apply Decision').first().json.total + ' EGP, reserved for 2 hours.\\nتم تأكيد الحجز لمدة ساعتين' }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2464,
+        620
+      ],
+      "id": "d07a8d7e-6250-4ee1-a6e5-73f325d12126",
+      "name": "Tell Customer: Approved",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PUT_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Apply Decision').first().json.customer_phone }}",
+        "textBody": "={{ '❌ Sorry, your pharmacist could not approve ' + $('Apply Decision').first().json.reservation_id + ': ' + $('Apply Decision').first().json.lines.map(l => l.qty + ' × ' + l.name).join(', ') + '. Please contact the pharmacy so the pharmacist can help you.\\nللأسف مش هنقدر نأكد الحجز ده. من فضلك تواصل مع الصيدلية عشان الصيدلي يساعدك' }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2016,
+        800
+      ],
+      "id": "ce4673f6-76a2-4463-9710-d0725d9687d1",
+      "name": "Tell Customer: Rejected",
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Message": {
+      "main": [
+        [
+          {
+            "node": "Is Photo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Photo?": {
+      "main": [
+        [
+          {
+            "node": "Download media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Text Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Text Read": {
+      "main": [
+        [
+          {
+            "node": "AI Read Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download media": {
+      "main": [
+        [
+          {
+            "node": "Fetch Photo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Photo": {
+      "main": [
+        [
+          {
+            "node": "Prepare Prescription Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Prescription Read": {
+      "main": [
+        [
+          {
+            "node": "AI Read Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Read Request": {
+      "main": [
+        [
+          {
+            "node": "Read Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: AI Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Catalog": {
+      "main": [
+        [
+          {
+            "node": "Match Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Catalog": {
+      "main": [
+        [
+          {
+            "node": "Route Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Order": {
+      "main": [
+        [
+          {
+            "node": "Nothing Found Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One Row Per Medicine",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One Row Per Medicine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Row Per Medicine": {
+      "main": [
+        [
+          {
+            "node": "Save Reservation Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Reservation Lines": {
+      "main": [
+        [
+          {
+            "node": "Needs Pharmacist?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New Stock": {
+      "main": [
+        [
+          {
+            "node": "Take Stock (Auto)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Take Stock (Auto)": {
+      "main": [
+        [
+          {
+            "node": "Confirm Reservation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Pharmacist?": {
+      "main": [
+        [
+          {
+            "node": "Ask Pharmacist",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "New Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Pharmacist": {
+      "main": [
+        [
+          {
+            "node": "Tell Customer: In Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Decision": {
+      "main": [
+        [
+          {
+            "node": "Find Pending Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Pending Lines": {
+      "main": [
+        [
+          {
+            "node": "Read Catalog (Decision)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Catalog (Decision)": {
+      "main": [
+        [
+          {
+            "node": "Apply Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Decision": {
+      "main": [
+        [
+          {
+            "node": "Answer Pharmacist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer Pharmacist": {
+      "main": [
+        [
+          {
+            "node": "Line Updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision OK?": {
+      "main": [
+        [
+          {
+            "node": "Stock Rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell Customer: Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Line Updates": {
+      "main": [
+        [
+          {
+            "node": "Update Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Lines": {
+      "main": [
+        [
+          {
+            "node": "Decision OK?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Mark Message Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stock Rows": {
+      "main": [
+        [
+          {
+            "node": "Take Stock (Approved)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Take Stock (Approved)": {
+      "main": [
+        [
+          {
+            "node": "Tell Customer: Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tell Customer: Approved": {
+      "main": [
+        []
+      ]
+    },
+    "Alert: AI Failed": {
+      "main": [
+        [
+          {
+            "node": "Tell Customer: In Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false
+}

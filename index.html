@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dawaa Pharmacy · Reserve medicine on WhatsApp</title>
+<meta name="description" content="An n8n project: customers reserve medicine on WhatsApp, and a pharmacist approves the doubtful orders on Telegram. Play 17 scenarios in the browser.">
+<meta property="og:title" content="Dawaa Pharmacy · Reserve medicine on WhatsApp">
+<meta property="og:description" content="Gemini reads the order, the catalog checks it, and the pharmacist decides when it matters. Play 17 scenarios in the browser.">
+<meta property="og:image" content="https://almahdy369-jpg.github.io/Dawaa-Pharmacy-Automation/assets/img/cover.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='10' fill='%230d4f47'/%3E%3Cpath d='M14 8h6v6h6v6h-6v6h-6v-6H8v-6h6z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="wrap top">
+  <a class="brand" href="#top"><svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="var(--pine)"/><path d="M14 8h6v6h6v6h-6v6h-6v-6H8v-6h6z" fill="var(--on-pine)"/></svg><b data-ar="صيدلية دواء">Dawaa Pharmacy</b></a>
+  <nav>
+    <a href="#demo" data-ar="التجربة">Try it</a>
+    <a href="#how" data-ar="طريقة الشغل">How it works</a>
+    <a class="repo" target="_blank" rel="noopener">GitHub</a>
+  </nav>
+  <button id="lang" type="button">العربية</button>
+  <button id="theme" type="button" aria-label="Dark or light mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+</header>
+
+<main id="top">
+<section class="wrap hero">
+  <h1 data-ar="ابعت اسم الدواء على واتساب، ويتحجز ساعتين">Text the medicine's name. It's held for two hours.</h1>
+  <p class="lead" data-ar="دواء بيقرا الرسالة أو صورة الروشتة، ويراجعها على كتالوج الصيدلية، ويحجز الواضح. أي حاجة فيها شك بتروح للصيدلي على تليجرام، وقراره بيوصل للعميل.">Dawaa reads a WhatsApp message or a prescription photo, checks it against the pharmacy's catalog and reserves what is clear. Anything doubtful goes to the pharmacist on Telegram, and the customer hears the decision.</p>
+  <div class="actions">
+    <a class="btn" href="#demo" data-ar="جرّب الديمو">Try the demo</a>
+    <a class="btn line" href="#flows" data-ar="شوف الـ workflows">See the workflows</a>
+  </div>
+  <div class="pack">
+    <p data-ar="الكتالوج التجريبي: اضغط على حباية عشان تطلبها">The demo catalog. Press a pill to order it.</p>
+    <div class="blister" id="blister"></div>
+  </div>
+</section>
+
+<section class="band" id="demo"><div class="wrap">
+  <h2 data-ar="جرّب دور العميل، وبعده دور الصيدلي">Be the customer, then the pharmacist</h2>
+  <p class="sub" data-ar="الصفحة بتشغّل ملفات n8n نفسها نود بنود. المحاكاة في واتساب وتليجرام وGemini والشيت بس، ومفيش رسالة بتخرج من هنا.">The page runs the real n8n files, node by node. Only WhatsApp, Telegram, Gemini and the sheet are simulated, and no message leaves this page.</p>
+
+  <div class="bar">
+    <label class="grow"><span data-ar="السيناريو">Scenario</span><select id="scenario"></select></label>
+    <button class="btn small" type="button" id="play" data-ar="تشغيل">Play</button>
+    <button class="btn small line" type="button" id="next" data-ar="التالي">Next</button>
+    <button class="btn small line" type="button" id="reset" data-ar="من الأول">Reset</button>
+  </div>
+  <p class="caption" id="caption" aria-live="polite"></p>
+
+  <div class="stage">
+    <article class="phone wa">
+      <header><span class="ava" aria-hidden="true">💊</span><div><b data-ar="صيدلية دواء">Dawaa Pharmacy</b><small data-ar="واتساب · العميل">WhatsApp · the customer</small></div></header>
+      <div class="feed" id="wa" tabindex="0" aria-label="WhatsApp chat"></div>
+      <div class="chips" id="chips"></div>
+      <form id="composer"><input id="msg" dir="auto" autocomplete="off" maxlength="200" placeholder="Ask for a medicine…" data-ar-ph="اكتب اسم الدواء…" aria-label="Message"><button data-ar="إرسال">Send</button></form>
+    </article>
+    <article class="phone tg">
+      <header><span class="ava" aria-hidden="true">⚕️</span><div><b data-ar="الصيدلي">The pharmacist</b><small data-ar="تليجرام · الطلبات والتنبيهات">Telegram · orders and alerts</small></div></header>
+      <div class="feed" id="tg" tabindex="0" aria-label="Telegram chat"></div>
+      <p class="toast" id="toast" role="status" hidden></p>
+    </article>
+    <article class="panel log"><header><h3 data-ar="سجل التنفيذ في n8n">n8n execution log</h3><span class="pill" id="state"></span></header><ol id="log" dir="ltr" tabindex="0"></ol></article>
+  </div>
+
+  <div class="under">
+    <article class="panel sheet"><header><h3>Google Sheet · Dawaa Pharmacy Data</h3></header><div class="tabs" id="sheetTabs" role="tablist"></div><div class="scroll" id="grid" dir="ltr" tabindex="0" aria-label="Google Sheet"></div></article>
+    <article class="panel clock"><header><h3 data-ar="ساعة الصيدلية">Pharmacy clock</h3><b id="time" dir="ltr"></b></header>
+      <div class="pad"><button class="btn small" type="button" id="later" data-ar="عدّي ساعتين وافحص الحجوزات">Skip 2 hours, check reservations</button>
+      <button class="btn small line" type="button" id="reorder" data-ar="شغّل قايمة النواقص">Run the 22:00 reorder list</button>
+      <h3 data-ar="الإيميل">Email</h3><div id="mail"></div></div></article>
+  </div>
+</div></section>
+
+<section class="band" id="how"><div class="wrap">
+  <h2 data-ar="مين بيقرر إيه">Who decides what</h2>
+  <p class="sub" data-ar="الـ AI بيقرا بس. الأسعار والمخزون والتركيز من الشيت ومن قواعد ثابتة، والقرار في أي شك للصيدلي.">The AI only reads. Prices, stock and strengths come from the sheet and fixed rules, and any doubt is the pharmacist's call.</p>
+  <div class="who">
+    <article><h3 data-ar="Gemini يقرا">Gemini reads</h3><p data-ar="بيطلع اسم الدواء والتركيز والعدد من الرسالة أو الصورة. الاسم اللي مش مقروء بيسيبه فاضي.">It pulls the name, strength and quantity out of a message or photo. A name it can't read is left empty.</p></article>
+    <article><h3 data-ar="الكتالوج يراجع">The catalog checks</h3><p data-ar="الاسم والتركيز والمخزون وأدوية الجدول. لو كله مظبوط، الحجز يتم والمخزون يتخصم.">Name, strength, stock and controlled medicines. When everything matches, it's reserved and the stock is taken.</p></article>
+    <article><h3 data-ar="الصيدلي يقرر">The pharmacist decides</h3><p data-ar="غلطة في الاسم، تركيز مختلف، دواء جدول، أو كمية ناقصة: موافقة أو رفض بضغطة.">A misspelling, another strength, a controlled medicine or short stock: approve or reject with one press.</p></article>
+  </div>
+
+  <article class="panel flow" id="flows">
+    <header><div class="tabs" id="wfTabs" role="tablist"></div><small id="wfCount" dir="ltr"></small></header>
+    <div class="scroll" id="map" dir="ltr" tabindex="0" aria-label="Workflow map"></div>
+    <footer><p id="wfText"></p><a class="btn small line" id="wfFile" download data-ar="تحميل JSON">Download JSON</a></footer>
+  </article>
+
+  <div class="run">
+    <h3 data-ar="شغّله عندك">Run it yourself</h3>
+    <p data-ar="استورد الملفين في n8n، وارفع قالب الشيت، ووصّل حساباتك. مفيش مفاتيح ولا بيانات شخصية في الملفات.">Import both files into n8n, upload the sheet template and connect your accounts. The files hold no keys or personal data.</p>
+    <p><a id="guide" target="_blank" rel="noopener" data-ar="دليل التشغيل">Setup guide</a> · <a href="google-sheet/Dawaa-Pharmacy-Data.xlsx" download data-ar="قالب الشيت">Sheet template</a></p>
+  </div>
+</div></section>
+</main>
+
+<footer class="wrap foot"><p data-ar="مشروع تدريبي. الصيدلية والعملاء والأسعار للعرض بس، والصفحة مش نصيحة طبية.">A training project. The pharmacy, customers and prices are for demonstration, and nothing here is medical advice.</p><a class="repo" target="_blank" rel="noopener" data-ar="المشروع على GitHub">View on GitHub</a></footer>
+
+<script src="assets/data.js"></script>
+<script src="assets/engine.js"></script>
+<script src="assets/scenarios.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

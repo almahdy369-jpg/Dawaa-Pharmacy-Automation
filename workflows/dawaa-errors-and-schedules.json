@@ -1,0 +1,936 @@
+{
+  "name": "Dawaa 2 · Errors & Schedules",
+  "nodes": [
+    {
+      "id": "note-errors",
+      "name": "Note: Errors",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -60
+      ],
+      "parameters": {
+        "content": "## Error handler\nClassify → log → alert. Critical ones also go by email.",
+        "width": 1400,
+        "height": 290,
+        "color": 3
+      }
+    },
+    {
+      "id": "note-expiry",
+      "name": "Note: Expiry",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        250
+      ],
+      "parameters": {
+        "content": "## Every 15 minutes\nReservations older than 2 hours expire and their stock goes back.",
+        "width": 1620,
+        "height": 400,
+        "color": 4
+      }
+    },
+    {
+      "id": "note-reorder",
+      "name": "Note: Reorder",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        670
+      ],
+      "parameters": {
+        "content": "## 22:00 reorder list",
+        "width": 940,
+        "height": 340,
+        "color": 6
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "id": "47868850-884b-4c75-b616-c24a6d3ff673",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn any failure into one row: which workflow, which node, what kind of error.\nconst e = $json.execution || {};\nconst wf = $json.workflow || {};\nconst msg = String(e.error?.message || $json.trigger?.error?.message || 'Unknown error').slice(0, 500);\n\nconst rules = [\n  [/401|403|unauthori[sz]ed|invalid.*(token|credentials)|expired/i, 'auth', 'critical'],\n  [/429|rate limit|too many requests|quota/i, 'rate_limit', 'warning'],\n  [/ETIMEDOUT|ECONNRESET|ENOTFOUND|timeout|socket hang up|aborted/i, 'network', 'warning'],\n  [/VALIDATION:/, 'validation', 'info'],\n  [/AI_OUTPUT:|JSON|Unexpected token/i, 'ai_output', 'warning'],\n  [/PUT_[A-Z_]+|chat not found|not configured/i, 'config', 'critical']\n];\n\nconst [, type, severity] = rules.find(([re]) => re.test(msg)) || [null, 'unknown', 'warning'];\n\nreturn [{\n  json: {\n    time: $now.setZone('Africa/Cairo').toFormat('yyyy-MM-dd HH:mm'),\n    workflow: wf.name || '',\n    node: e.lastNodeExecuted || '',\n    execution_url: e.url || '',\n    type,\n    severity,\n    message: msg,\n    text: (severity === 'critical' ? '🚨' : '⚠️') + ' ' + (wf.name || 'Workflow') + ' - ' + type +\n          '\\nNode: ' + (e.lastNodeExecuted || '?') +\n          '\\n' + msg +\n          '\\n' + (e.url || '')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        80
+      ],
+      "id": "966dc336-ea51-4687-8269-b16c288fddef",
+      "name": "Classify Error"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Errors"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "time": "={{ $json.time }}",
+            "workflow": "={{ $json.workflow }}",
+            "node": "={{ $json.node }}",
+            "type": "={{ $json.type }}",
+            "message": "={{ $json.message }}",
+            "execution_url": "={{ $json.execution_url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "time",
+              "displayName": "time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow",
+              "displayName": "workflow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "node",
+              "displayName": "node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "type",
+              "displayName": "type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_url",
+              "displayName": "execution_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        80
+      ],
+      "id": "016c1e85-360d-45da-bab9-cc4fa54227ac",
+      "name": "Log Error",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_PHARMACIST_CHAT_ID",
+        "text": "={{ $('Classify Error').first().json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        80
+      ],
+      "id": "65063748-3fbd-4e83-bd2b-14e6cf9ed384",
+      "name": "Alert Team",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "81fa9742-47ff-4e18-9de5-909b78cd990d",
+              "leftValue": "={{ $('Classify Error').first().json.severity }}",
+              "rightValue": "critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        80
+      ],
+      "id": "d8f31257-d634-415d-8757-0166f3ca0529",
+      "name": "Critical?"
+    },
+    {
+      "parameters": {
+        "sendTo": "PUT_ALERT_EMAIL",
+        "subject": "={{ 'CRITICAL: ' + $('Classify Error').first().json.workflow + ' - ' + $('Classify Error').first().json.type }}",
+        "message": "=<h3>{{ $('Classify Error').first().json.severity === 'critical' ? '🚨' : '⚠️' }} {{ $('Classify Error').first().json.workflow }}</h3>\n<p>\n<b>Type:</b> {{ $('Classify Error').first().json.type }}<br>\n<b>Severity:</b> {{ $('Classify Error').first().json.severity }}<br>\n<b>Node:</b> {{ $('Classify Error').first().json.node }}<br>\n<b>Time:</b> {{ $('Classify Error').first().json.time }}\n</p>\n<p><b>Error:</b> {{ String($('Classify Error').first().json.message).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}</p>\n<p><a href=\"{{ $('Classify Error').first().json.execution_url }}\">Open execution</a></p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        80
+      ],
+      "id": "daffbad1-260d-4645-b590-c26ef68968c1",
+      "name": "Email Critical Error"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        400
+      ],
+      "id": "647f176b-d0ea-4e50-b984-173a580ceb46",
+      "name": "Every 15 Minutes"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Reservations"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "reserved"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        400
+      ],
+      "id": "d5d00bbe-f502-4577-8fc7-d5d0fa0118e5",
+      "name": "Read Reservations"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Catalog"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        400
+      ],
+      "id": "e0a977f4-7dbd-499a-b7d7-6da6be21e88c",
+      "name": "Read Catalog",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reservations not picked up within 2 hours expire, and their stock goes back on the shelf.\nconst nowCairo = $now.setZone('Africa/Cairo');\nconst nowNum = Number(nowCairo.toFormat('yyyyMMddHHmm'));\n\n// بيفهم الصيغتين:\n//   \"2026-11-20 11:56\" أو \"2026-11-20 9:44\"\n//   \"6:58:00 2026/11/21 م\"  (صيغة الشيت العربية)\nfunction toNum(s) {\n  s = String(s || '').trim()\n    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); // أرقام عربية -> إنجليزي\n\n  let y, mo, d, h, mi;\n  let m = s.match(/(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})\\D+(\\d{1,2}):(\\d{2})/);          // التاريخ ثم الوقت\n  if (m) {\n    [, y, mo, d, h, mi] = m;\n  } else {\n    m = s.match(/(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s+(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})/); // الوقت ثم التاريخ\n    if (!m) return null;\n    [, h, mi, y, mo, d] = m;\n  }\n\n  h = Number(h);\n  if (/م|PM/i.test(s) && h < 12) h += 12;    // م = مساءً\n  if (/ص|AM/i.test(s) && h === 12) h = 0;    // ص = صباحاً\n\n  const p = n => String(n).padStart(2, '0');\n  return Number(y + p(mo) + p(d) + p(h) + mi);\n}\n\n// رقم العميل لازم يكون نص (12 رقم يبدأ بـ 20)\nconst isCustomerPhone = v => /^20\\d{10}$/.test(String(v || '').trim());\n\nconst rows = $('Read Reservations').all().map(i => i.json);\n\nconst expired = rows.filter(r => {\n  const status = String(r.status || '').trim().toLowerCase();\n  const exp = toNum(r.expires_at);\n  return r.res_id && status === 'reserved' && exp !== null && exp < nowNum;\n});\n\nif (!expired.length) {\n  return []; // مفيش حاجة انتهت: الشغل يقف هنا ومفيش رسالة تتبعت\n}\n\nreturn expired.map(r => {\n  const a = String(r.customer_id || '').trim();\n  const b = String(r.wa_phone_id || '').trim();\n  const customer_phone = isCustomerPhone(a) ? a : (isCustomerPhone(b) ? b : a);\n\n  return { json: { ...r, new_status: 'expired', customer_phone } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        400
+      ],
+      "id": "5a2b91d3-2366-4102-aac8-4b7794e66eb9",
+      "name": "Expired Lines"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Reservations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "=expired"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "res_id",
+              "displayName": "res_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "wa_phone_id",
+              "displayName": "wa_phone_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "qty",
+              "displayName": "qty",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "total_egp",
+              "displayName": "total_egp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expires_at",
+              "displayName": "expires_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "pharmacist",
+              "displayName": "pharmacist",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        400
+      ],
+      "id": "772c41fe-5c52-43a8-8843-38c478b65461",
+      "name": "Mark Expired"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PUT_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Expired Lines').all()[$itemIndex].json.customer_phone }}",
+        "textBody": "={{ 'Your reservation for ' + $('Expired Lines').all()[$itemIndex].json.name + ' (' + $('Expired Lines').all()[$itemIndex].json.res_id + ') expired after 2 hours. Send us a message to reserve again.\\nانتهى حجزك لـ ' + $('Expired Lines').all()[$itemIndex].json.name + ' بعد ساعتين. ابعتلنا رسالة لو عاوز تحجز تاني' }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        490
+      ],
+      "id": "615bc352-27f4-42b5-8f08-d31d36ea152d",
+      "name": "Tell Customer: Expired"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Add the expired quantities back per SKU (several lines can hold the same medicine).\nconst expired = $('Expired Lines').all().map(i => i.json).filter(r => r.sku);\n\nif (!expired.length) return [];\n\n// الكميات الراجعة لكل SKU\nconst back = {};\nfor (const r of expired) {\n  back[r.sku] = (back[r.sku] || 0) + Number(r.qty);\n}\n\n// الـ stock الحالي من الكتالوج\nconst cat = Object.fromEntries(\n  $('Read Catalog').all().map(i => [i.json.sku, i.json])\n);\n\nreturn Object.entries(back)\n  .filter(([sku]) => cat[sku])\n  .map(([sku, q]) => ({\n    json: {\n      sku,\n      returned: q,\n      stock: Number(cat[sku].stock) + q\n    }\n  }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        320
+      ],
+      "id": "e3b01673-9a0c-4734-8e7c-0ae3cbc42f8d",
+      "name": "Restock Totals"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Catalog"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sku": "={{ $json.sku }}",
+            "stock": "={{ $json.stock }}"
+          },
+          "matchingColumns": [
+            "sku"
+          ],
+          "schema": [
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "active_ingredient",
+              "displayName": "active_ingredient",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "strength",
+              "displayName": "strength",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "form",
+              "displayName": "form",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_egp",
+              "displayName": "price_egp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "stock",
+              "displayName": "stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reorder_level",
+              "displayName": "reorder_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "controlled",
+              "displayName": "controlled",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1344,
+        320
+      ],
+      "id": "52bb5e01-90e2-4424-be57-aed73ac782e3",
+      "name": "Return Stock"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 22 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        760
+      ],
+      "id": "9f32b114-a669-4b6d-b60f-59f5b81e50ff",
+      "name": "Every Day 22:00"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "PUT_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Catalog"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        760
+      ],
+      "id": "b17d7c9c-ace1-41d6-a9ea-9c4410fbd91f",
+      "name": "Read Stock"
+    },
+    {
+      "parameters": {
+        "jsCode": "// منتجات الـ stock بتاعها <= reorder_level\nconst low = $input.all()\n  .map(i => i.json)\n  .filter(p => p.sku && Number(p.stock) <= Number(p.reorder_level));\n\nif (!low.length) return [];\n\nreturn [{\n  json: {\n    text: '📦 Reorder list (' + low.length + '):\\n' +\n      low.map(p =>\n        '• ' + p.sku + ' ' + p.name + ' ' + p.strength +\n        ' - stock ' + p.stock + ' (reorder at ' + p.reorder_level + ')'\n      ).join('\\n')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        760
+      ],
+      "id": "e6d733c1-6298-43b8-8879-7f0539f04931",
+      "name": "Find Low Stock"
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_PHARMACIST_CHAT_ID",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        680
+      ],
+      "id": "bd54d340-4b9a-465d-8059-ea237feb26d9",
+      "name": "Post Reorder List"
+    },
+    {
+      "parameters": {
+        "sendTo": "PUT_ALERT_EMAIL",
+        "subject": "={{ 'Reorder list ' + $now.setZone('Africa/Cairo').toFormat('yyyy-MM-dd') }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        850
+      ],
+      "id": "a8f0bd3b-2e67-407f-a70a-be7ffb6de7b2",
+      "name": "Email Purchasing"
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Classify Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Error": {
+      "main": [
+        [
+          {
+            "node": "Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Error": {
+      "main": [
+        [
+          {
+            "node": "Alert Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Team": {
+      "main": [
+        [
+          {
+            "node": "Critical?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Critical?": {
+      "main": [
+        [
+          {
+            "node": "Email Critical Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Read Reservations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Reservations": {
+      "main": [
+        [
+          {
+            "node": "Read Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Catalog": {
+      "main": [
+        [
+          {
+            "node": "Expired Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expired Lines": {
+      "main": [
+        [
+          {
+            "node": "Mark Expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Expired": {
+      "main": [
+        [
+          {
+            "node": "Restock Totals",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Tell Customer: Expired",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restock Totals": {
+      "main": [
+        [
+          {
+            "node": "Return Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Day 22:00": {
+      "main": [
+        [
+          {
+            "node": "Read Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Stock": {
+      "main": [
+        [
+          {
+            "node": "Find Low Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Low Stock": {
+      "main": [
+        [
+          {
+            "node": "Post Reorder List",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Purchasing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false
+}

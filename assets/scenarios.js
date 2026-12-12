@@ -1,0 +1,46 @@
+/* Every scenario is played on the page and checked in tests/scenarios.test.mjs.
+   Steps: text, photo, press ('approve' | 'reject' on the latest card), receipt, wait (hours), expiry, reorder, set. */
+globalThis.DAWAA_SCENARIOS = [
+  { group: { en: 'Reserved automatically', ar: 'حجز تلقائي' }, items: [
+    { id: 'auto', title: { en: 'A clear order', ar: 'طلب واضح' }, about: { en: 'The medicine, strength and stock all match, so nobody has to step in.', ar: 'الاسم والتركيز والمخزون مظبوطين، فالحجز بيتم من غير تدخل.' },
+      steps: [{ text: 'عايزة بنادول 500 علبتين' }] },
+    { id: 'two', title: { en: 'Two medicines, one message', ar: 'دواءين في رسالة واحدة' }, about: { en: 'Each medicine gets its own row in the sheet. The customer gets one message with one total.', ar: 'كل دواء ليه صف في الشيت، والعميل بتوصله رسالة واحدة بإجمالي واحد.' },
+      steps: [{ text: 'Hi, I need Antinal 2 and Panadol 1 please' }] },
+    { id: 'photo', title: { en: 'A prescription photo', ar: 'صورة روشتة' }, about: { en: 'Gemini reads the photo, then the same catalog rules apply.', ar: 'Gemini بيقرا الصورة، وبعدها نفس قواعد الكتالوج.' },
+      steps: [{ photo: 'clear' }] },
+  ] },
+  { group: { en: 'The pharmacist decides', ar: 'الصيدلي يقرر' }, items: [
+    { id: 'typo', title: { en: 'A misspelled name, approved', ar: 'اسم مكتوب غلط، وموافقة' }, about: { en: 'The closest match is only a suggestion until the pharmacist approves it.', ar: 'أقرب اسم مجرد اقتراح لحد ما الصيدلي يوافق.' },
+      steps: [{ text: 'Pandol 1' }, { press: 'approve' }] },
+    { id: 'controlled', title: { en: 'A controlled medicine, rejected', ar: 'دواء جدول، ورفض' }, about: { en: 'Controlled medicines are never reserved automatically.', ar: 'أدوية الجدول عمرها ما تتحجز تلقائي.' },
+      steps: [{ text: 'Xanax 1' }, { press: 'reject' }] },
+    { id: 'strength', title: { en: 'A different strength', ar: 'تركيز مختلف' }, about: { en: 'Asked for 1000 mg, the shelf has 500 mg. The pharmacist has to see that.', ar: 'المطلوب 1000 والموجود 500، فلازم الصيدلي يشوفه.' },
+      steps: [{ text: 'بنادول 1000' }, { press: 'reject' }] },
+    { id: 'sold-out', title: { en: 'Sold out, with alternatives', ar: 'خلصان، ومعاه بدائل' }, about: { en: 'The card lists alternatives. Approving a sold-out medicine is refused and changes nothing.', ar: 'الكارت فيه البدائل. والموافقة على دواء خلصان بتترفض ومفيش حاجة بتتغير.' },
+      steps: [{ text: 'سيدوفاج 850' }, { press: 'approve' }, { press: 'reject' }] },
+    { id: 'too-many', title: { en: 'More than the stock', ar: 'كمية أكبر من المخزون' }, about: { en: '20 boxes were requested and 8 are left.', ar: 'المطلوب 20 علبة والمتاح 8.' },
+      steps: [{ text: 'Brufen 400mg x20' }] },
+    { id: 'mixed', title: { en: 'A mixed order is one decision', ar: 'الطلب المختلط قرار واحد' }, about: { en: 'One medicine is clear and one is controlled. Nothing is reserved until the approval covers both.', ar: 'دواء واضح ودواء جدول. مفيش حاجة تتحجز غير لما الموافقة تشمل الاتنين.' },
+      steps: [{ text: 'Panadol 2 and Xanax 1' }, { press: 'approve' }] },
+    { id: 'blurry', title: { en: 'A photo that is hard to read', ar: 'روشتة مش مقروءة' }, about: { en: 'A name that cannot be read stays empty. It is never guessed.', ar: 'الاسم اللي مش مقروء بيفضل فاضي، ومفيش تخمين.' },
+      steps: [{ photo: 'blurry' }] },
+    { id: 'twice', title: { en: 'The button pressed twice', ar: 'ضغطتين على الزرار' }, about: { en: 'The second press is answered, and the stock is taken only once.', ar: 'الضغطة التانية ليها رد، والمخزون بيتخصم مرة واحدة بس.' },
+      steps: [{ text: 'Pandol 3' }, { press: 'approve' }, { press: 'approve' }] },
+  ] },
+  { group: { en: 'Not an order', ar: 'مش طلب' }, items: [
+    { id: 'hello', title: { en: 'Just a greeting', ar: 'تحية بس' }, about: { en: 'The bot asks for a name or a photo, and nothing is written to the sheet.', ar: 'البوت بيطلب اسم الدواء أو صورة، ومفيش حاجة بتتكتب في الشيت.' },
+      steps: [{ text: 'السلام عليكم' }] },
+    { id: 'receipt', title: { en: 'A read receipt', ar: 'إشعار قراءة' }, about: { en: 'WhatsApp also reports delivered and read. The run stops there.', ar: 'واتساب بيبعت كمان إشعارات الوصول والقراءة. التشغيل بيقف هنا.' },
+      steps: [{ receipt: true }] },
+  ] },
+  { group: { en: 'On a schedule, and when things break', ar: 'المواعيد والأعطال' }, items: [
+    { id: 'expiry', title: { en: 'Nobody came to collect', ar: 'محدش استلم الحجز' }, about: { en: 'After two hours both medicines expire, the stock goes back once, and the next check finds nothing.', ar: 'بعد ساعتين الدواءين بينتهوا، والمخزون بيرجع مرة واحدة، والفحص اللي بعده مايلاقيش حاجة.' },
+      steps: [{ text: 'Panadol 2 and Antinal 3' }, { wait: 2.25, expiry: true }, { wait: 0.25, expiry: true }] },
+    { id: 'reorder', title: { en: 'The 22:00 reorder list', ar: 'قايمة النواقص الساعة 10' }, about: { en: 'Everything at or below its reorder level, on Telegram and by email.', ar: 'كل دواء وصل لحد إعادة الطلب، على تليجرام وبالإيميل.' },
+      steps: [{ reorder: true }] },
+    { id: 'ai-down', title: { en: 'Gemini is down', ar: 'Gemini واقع' }, about: { en: 'The pharmacist gets the message as it was written, and the customer is told a person will reply.', ar: 'رسالة العميل بتوصل للصيدلي زي ما هي، والعميل بيعرف إن فيه حد هيرد عليه.' },
+      steps: [{ set: { aiDown: true }, text: 'محتاجة كونكور 5' }] },
+    { id: 'token', title: { en: 'The WhatsApp token expired', ar: 'توكن واتساب انتهى' }, about: { en: 'The run fails, so the second workflow logs it, alerts Telegram and emails it as critical.', ar: 'التشغيل بيفشل، فالـ workflow التاني بيسجل الخطأ وينبه على تليجرام ويبعت إيميل.' },
+      steps: [{ set: { waDown: true }, text: 'Antinal 1' }] },
+  ] },
+];
